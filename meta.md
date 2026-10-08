@@ -1,4 +1,4 @@
-# Meta.Md - Repository Metadata for AI Agents
+# `meta.md` - Repository Metadata for AI Agents
 
 - [What This Repo Is](#what-this-repo-is)
 - [Conventions (Follow These)](#conventions-follow-these)
