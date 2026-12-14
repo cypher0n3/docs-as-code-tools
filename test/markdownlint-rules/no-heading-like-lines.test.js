@@ -372,6 +372,7 @@ describe("no-heading-like-lines", () => {
       fs.mkdirSync(tmpDir, { recursive: true });
       try {
         fs.copyFileSync(path.join(RULES_DIR, "utils.js"), path.join(tmpDir, "utils.js"));
+        fs.copyFileSync(path.join(RULES_DIR, "fence-lines.js"), path.join(tmpDir, "fence-lines.js"));
         fs.copyFileSync(
           path.join(RULES_DIR, "no-heading-like-lines.js"),
           path.join(tmpDir, "no-heading-like-lines.js")
@@ -395,6 +396,218 @@ describe("no-heading-like-lines", () => {
           // ignore
         }
       }
+    });
+  });
+
+  describe("fenced code is not heading-like", () => {
+    it("does not report heading-like lines inside backtick fences", () => {
+      const lines = [
+        "## Section",
+        "```yaml",
+        "agents:",
+        "  Implementer:",
+        "    purpose: x",
+        "**Bold:**",
+        "```",
+        "Prose outside.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not report heading-like lines inside tilde fences", () => {
+      const lines = [
+        "## Section",
+        "~~~yaml",
+        "**Bold:**",
+        "  Implementer:",
+        "~~~",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not report heading-like lines inside a longer fence around a shorter one", () => {
+      const lines = [
+        "## Section",
+        "````markdown",
+        "```yaml",
+        "**Bold:**",
+        "  Implementer:",
+        "```",
+        "````",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not report heading-like lines inside an indented backtick fence", () => {
+      const lines = [
+        "## Section",
+        "  ```yaml",
+        "  Implementer:",
+        "  ```",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("still reports a heading-like line outside a fence", () => {
+      const lines = [
+        "**Summary:**",
+        "```",
+        "**Ignored:**",
+        "```",
+        "Content.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 1);
+    });
+
+    it("does not report a short title-case colon when only a fence follows", () => {
+      const lines = [
+        "View Activity History:",
+        "```yaml",
+        "agents:",
+        "  Implementer:",
+        "    purpose: x",
+        "```",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not treat a hash line inside a fence as prose or as a heading", () => {
+      const lines = [
+        "View Activity History:",
+        "```",
+        "# not a heading",
+        "```",
+        "## Real Section",
+        "Content.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("reports a short title-case colon when prose follows a fence", () => {
+      const lines = [
+        "View Activity History:",
+        "```",
+        "# not a heading",
+        "```",
+        "Real prose follows the fence.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 1);
+    });
+
+    it("does not report a title-case colon after an inner marker that has an info string", () => {
+      const lines = [
+        "```text",
+        "**Bold line**",
+        "```text",
+        "Title Case Words:",
+        "",
+        "This sentence follows the colon.",
+        "```",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not let a quoted fence marker close a top-level fence", () => {
+      const lines = [
+        "## Example",
+        "",
+        "```markdown",
+        "> ```text",
+        "> **Bold line**",
+        "> ```",
+        "**Not A Heading:**",
+        "Prose inside outer fence.",
+        "```",
+        "",
+        "**Real Heading:**",
+        "Outside prose.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 11);
+    });
+
+    it("reports a heading-like line after an unclosed blockquote fence", () => {
+      const lines = [
+        "> ```text",
+        "> unclosed snippet",
+        "",
+        "## Next Section",
+        "",
+        "**Bold Heading:**",
+        "Outside.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 6);
+    });
+
+    it("does not let a top-level marker close a depth-2 fence", () => {
+      const lines = [
+        "> > ```text",
+        "> > **Bold:**",
+        "```",
+        "> > **Still Inside:**",
+        "```",
+        "**Outside:**",
+        "Prose.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 6);
+    });
+
+    it("does not open a fence on an inline span of three backticks", () => {
+      const lines = [
+        "## Intro",
+        "",
+        "```code``` is an inline code span.",
+        "",
+        "**Bold Heading:**",
+        "Prose.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 5);
+    });
+
+    it("skips a tilde fence whose info string contains a backtick", () => {
+      const lines = [
+        "~~~ `code`",
+        "**Bold:**",
+        "~~~",
+        "**Outside:**",
+        "Prose.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 4);
+    });
+
+    it("suggested heading level ignores a hash line inside a fence", () => {
+      const lines = [
+        "## Section",
+        "```",
+        "# Fake",
+        "```",
+        "**Child:**",
+        "Content.",
+      ];
+      const errors = runRule(rule, lines);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].lineNumber, 5);
+      assert.ok(errors[0].fixInfo.insertText.startsWith("### "));
     });
   });
 });

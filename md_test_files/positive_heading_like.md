@@ -1,7 +1,7 @@
 # Positive Fixture: No Heading-Like Lines
 
 <!-- Lint: `npx markdownlint-cli2 md_test_files/positive_heading_like.md` -->
-<!-- Expect: 0 errors (proper ATX headings; short title-case colon only flagged when prose follows). -->
+<!-- Expect: 0 errors (proper ATX headings; short title-case colon only flagged when prose follows; fenced code is ignored). -->
 
 ## Real Headings Only
 
@@ -22,3 +22,36 @@ Next non-blank is this heading.
 So it is not reported.
 
 Quick Reference:
+
+## Backtick Fence Example
+
+Heading-like lines inside a backtick fence are code.
+
+```yaml
+agents:
+  Implementer:
+    purpose: x
+**Bold:**
+```
+
+## Longer Fence Example
+
+A longer fence can hold a shorter fence.
+The inner lines are still code.
+
+````markdown
+```yaml
+**Nested:**
+  Implementer:
+```
+````
+
+## Label Then Only Fence
+
+Quick Reference:
+
+```text
+agents:
+  Implementer:
+    purpose: x
+```
