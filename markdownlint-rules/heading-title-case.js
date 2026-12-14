@@ -1,11 +1,17 @@
 "use strict";
 
 const {
+  appendIgnoreMismatch,
   extractHeadings,
+  forEachWordSpan,
+  getIgnoreWords,
+  wordCoveredByIgnoreWords,
   isRuleSuppressedByComment,
   parseHeadingNumberPrefix,
   pathMatchesAny,
+  replaceCore,
   stripInlineCode,
+  stripWordPunctuation,
 } = require("./utils.js");
 
 /** Token looks like a file name (e.g. README.md, package.json, Makefile); suggest backticks instead of case change. */
@@ -70,17 +76,6 @@ const LABEL_PARENT_WORDS = new Set([
   "appendix", "category", "chapter", "class", "grade", "item", "letter", "level", "module",
   "option", "part", "phase", "section", "stage", "step", "tier", "type", "unit", "version",
 ]);
-
-/**
- * Strip leading/trailing punctuation from a word for comparison (e.g. "word," -> "word").
- * @param {string} w
- * @returns {string}
- */
-function stripWordPunctuation(w) {
-  // Only trim punctuation at the edges so internal punctuation like "Node.js" or "O'Reilly" remains.
-  // This ensures words like "(Custom" and "practice)" are evaluated as "Custom" and "practice".
-  return w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").trim();
-}
 
 /**
  * Check if a word starts with an uppercase letter (A-Z).
@@ -154,13 +149,7 @@ function getCorrectedSegment(rawSeg, core, opts) {
   const correctedCore = shouldBeLower
     ? coreLower
     : core.charAt(0).toUpperCase() + core.slice(1).toLowerCase();
-  const firstAlpha = rawSeg.search(/[A-Za-z0-9]/);
-  if (firstAlpha < 0) return rawSeg;
-  // Use core length so we replace the full segment (e.g. "sba_result"), not just the first [A-Za-z0-9]+ run ("sba").
-  const runLen = rawSeg.slice(firstAlpha, firstAlpha + core.length) === core
-    ? core.length
-    : (rawSeg.slice(firstAlpha).match(/^[A-Za-z0-9]+/)?.[0].length ?? 0);
-  return rawSeg.slice(0, firstAlpha) + correctedCore + rawSeg.slice(firstAlpha + runLen);
+  return replaceCore(rawSeg, core, correctedCore);
 }
 
 /**
@@ -264,13 +253,15 @@ function checkOneSegment(opts) {
  * Validate title case on a heading's title part (numbering stripped).
  * AP rules: first/last/subphrase-start capitalized; hyphenated segments checked separately;
  * first word after colon treated as subphrase start. Words in backticks are excluded.
+ * ignoreWords spellings are accepted as written; any other case of a listed word is an error.
  * Returns all violations so each can be reported and highlighted separately.
  *
  * @param {string} titleText - Title after stripping numbering
  * @param {Set<string>} lowercaseWords - Words that must be lowercase in middle
+ * @param {Map<string, string>} [ignoreWords] - Lowercase key to listed spelling
  * @returns {{ valid: boolean, errors: Array<{ detail: string, wordIndex: number, segmentOffset?: number, segmentLength?: number }> }}
  */
-function checkTitleCase(titleText, lowercaseWords) {
+function checkTitleCase(titleText, lowercaseWords, ignoreWords) {
   const withLinksAndCodeStripped = stripLinksReplaceWithSpaces(stripInlineCode(titleText));
   const words = withLinksAndCodeStripped.split(/\s+/).filter((w) => w.length > 0);
   if (words.length === 0) return { valid: true, errors: [] };
@@ -284,39 +275,32 @@ function checkTitleCase(titleText, lowercaseWords) {
     const wordIsSubphraseStart = prefix.includes("(") || prefix.includes("[") || afterColon;
     const previousWordCore = i > 0 ? stripWordPunctuation(words[i - 1]).toLowerCase() : "";
 
-    const rawSegments = raw.split(/-/);
-    for (let j = 0; j < rawSegments.length; j++) {
+    forEachWordSpan(raw, ignoreWords, (span) => {
+      if (span.kind === "ignore") {
+        appendIgnoreMismatch(errors, i, span);
+        return;
+      }
       const result = checkOneSegment({
         words,
-        rawSegments,
+        rawSegments: span.rawSegments,
         i,
-        j,
+        j: span.j,
         wordIsSubphraseStart,
         lowercaseWords,
         previousWordCore,
       });
-      if (result) errors.push({ detail: result.detail, wordIndex: result.wordIndex, insertText: result.insertText, segmentOffset: result.segmentOffset, segmentLength: result.segmentLength });
-    }
+      if (result) {
+        errors.push({
+          detail: result.detail,
+          wordIndex: result.wordIndex,
+          insertText: result.insertText,
+          segmentOffset: result.segmentOffset,
+          segmentLength: result.segmentLength,
+        });
+      }
+    });
   }
   return { valid: errors.length === 0, errors };
-}
-
-/**
- * Build lowercase-words Set from applyTitleCase options.
- * @param {{ lowercaseWords?: string[]|Set<string>, lowercaseWordsReplaceDefault?: boolean }} options
- * @returns {Set<string>}
- */
-function getLowercaseWordsFromOptions(options) {
-  const customLower = options.lowercaseWords;
-  const configSet = Array.isArray(customLower)
-    ? new Set([...customLower].map((w) => String(w).toLowerCase().trim()).filter(Boolean))
-    : customLower instanceof Set
-      ? customLower
-      : new Set();
-  const replaceDefault = options.lowercaseWordsReplaceDefault === true;
-  return replaceDefault
-    ? configSet
-    : new Set([...DEFAULT_LOWERCASE_WORDS, ...configSet]);
 }
 
 /**
@@ -350,34 +334,40 @@ function correctSegmentForTitleCase(rawSeg, core, ctx) {
  * @param {string} raw - Raw word
  * @param {number} i - Word index
  * @param {string[]} words - All words
- * @param {Set<string>} lowercaseWords
+ * @param {{ lowercaseWords: Set<string>, ignoreWords: Map<string, string> }} rules
  * @returns {string}
  */
-function processWordForTitleCase(raw, i, words, lowercaseWords) {
+function processWordForTitleCase(raw, i, words, rules) {
+  const { lowercaseWords, ignoreWords } = rules;
   const firstAlphaIdx = raw.search(/[A-Za-z0-9]/);
   const prefix = firstAlphaIdx > 0 ? raw.slice(0, firstAlphaIdx) : "";
   const afterColon = i > 0 && words[i - 1].replace(/\s+$/, "").endsWith(":");
   const wordIsSubphraseStart = prefix.includes("(") || prefix.includes("[") || afterColon;
   const previousWordCore = i > 0 ? stripWordPunctuation(words[i - 1]).toLowerCase() : "";
-  const rawSegments = raw.split(/-/);
   const segmentParts = [];
-  for (let j = 0; j < rawSegments.length; j++) {
-    const rawSeg = rawSegments[j];
-    const core = stripWordPunctuation(rawSeg);
-    if (shouldSkipSegmentForTitleCase(rawSeg, core)) {
-      segmentParts.push(rawSeg);
-      continue;
+  forEachWordSpan(raw, ignoreWords, (span) => {
+    if (span.kind === "ignore") {
+      const coversAll = span.j === 0 && span.end === span.rawSegments.length - 1;
+      const target = coversAll ? raw : span.rawSpan;
+      const corrected = span.hit.before + span.hit.spelling + span.hit.after;
+      segmentParts.push(span.hit.exact ? target : corrected);
+      return;
     }
-    segmentParts.push(correctSegmentForTitleCase(rawSeg, core, {
+    const core = stripWordPunctuation(span.rawSeg);
+    if (shouldSkipSegmentForTitleCase(span.rawSeg, core)) {
+      segmentParts.push(span.rawSeg);
+      return;
+    }
+    segmentParts.push(correctSegmentForTitleCase(span.rawSeg, core, {
       i,
-      j,
+      j: span.j,
       words,
-      rawSegments,
+      rawSegments: span.rawSegments,
       wordIsSubphraseStart,
       lowercaseWords,
       previousWordCore,
     }));
-  }
+  });
   return segmentParts.join("-");
 }
 
@@ -457,17 +447,18 @@ function restoreInlineCodePlaceholders(text, spans) {
  * logic and getCorrectedSegment as the rule.
  *
  * @param {string} titleText - Raw title (e.g. "the quick Brown" or "getting started")
- * @param {{ lowercaseWords?: string[]|Set<string>, lowercaseWordsReplaceDefault?: boolean }} [options] - Optional config; defaults to DEFAULT_LOWERCASE_WORDS when not provided
+ * @param {{ lowercaseWords?: string[]|Set<string>, lowercaseWordsReplaceDefault?: boolean, ignoreWords?: string[] }} [options] - Optional config; defaults to DEFAULT_LOWERCASE_WORDS when not provided. ignoreWords lists exact spellings kept as written.
  * @returns {string} Title with AP capitalization applied
  */
 function applyTitleCase(titleText, options = {}) {
-  const lowercaseWords = getLowercaseWordsFromOptions(options);
+  const lowercaseWords = getLowercaseWords(options);
+  const rules = { lowercaseWords, ignoreWords: getIgnoreWords(options) };
   const linkResult = replaceLinksWithPlaceholders(titleText);
   const codeResult = replaceInlineCodeWithPlaceholders(linkResult.text);
   const words = codeResult.text.split(/\s+/).filter((w) => w.length > 0);
   if (words.length === 0) return titleText;
   const resultParts = words.map((raw, i) =>
-    processWordForTitleCase(raw, i, words, lowercaseWords)
+    processWordForTitleCase(raw, i, words, rules)
   );
   const joined = resultParts.join(" ");
   for (let i = 0; i < linkResult.spans.length; i++) {
@@ -544,7 +535,9 @@ function getLowercaseWords(options) {
   const customLower = options.lowercaseWords;
   const configSet = Array.isArray(customLower)
     ? new Set(customLower.map((w) => String(w).toLowerCase().trim()).filter(Boolean))
-    : new Set();
+    : customLower instanceof Set
+      ? customLower
+      : new Set();
   const replaceDefault = options.lowercaseWordsReplaceDefault === true;
   return replaceDefault ? configSet : new Set([...DEFAULT_LOWERCASE_WORDS, ...configSet]);
 }
@@ -590,10 +583,10 @@ function getLinkTextWordRangeInLine(ctx, opts) {
 
 /**
  * Check link text as its own phrase (title case or filename in backticks); report errors with range in line.
- * @param {{ h: { lineNumber: number, rawText: string }, line: string, titleText: string, lowercaseWords: Set<string>, onError: function, lines: string[] }} opts
+ * @param {{ h: { lineNumber: number, rawText: string }, line: string, titleText: string, lowercaseWords: Set<string>, ignoreWords: Map<string, string>, onError: function, lines: string[] }} opts
  */
 function reportLinkTextTitleCase(opts) {
-  const { h, line, titleText, lowercaseWords, onError, lines } = opts;
+  const { h, line, titleText, lowercaseWords, ignoreWords, onError, lines } = opts;
   if (lines && isRuleSuppressedByComment(lines, h.lineNumber, "heading-title-case")) return;
   RE_MARKDOWN_LINK_CAPTURE.lastIndex = 0;
   let match;
@@ -601,7 +594,7 @@ function reportLinkTextTitleCase(opts) {
     const linkText = match[1];
     const linkTextTrim = linkText.trim();
     if (linkTextTrim.startsWith("`") && linkTextTrim.endsWith("`")) continue;
-    const result = checkTitleCase(linkText, lowercaseWords);
+    const result = checkTitleCase(linkText, lowercaseWords, ignoreWords);
     if (result.valid) continue;
     const linkTextStartInTitle = match.index + 1;
     for (const err of result.errors) {
@@ -634,17 +627,29 @@ function reportLinkTextTitleCase(opts) {
 }
 
 /**
+ * A hyphen segment that is still a file name or identifier on its own.
+ * @param {string} rawSeg
+ * @returns {boolean}
+ */
+function segmentNeedsBackticks(rawSeg) {
+  const segCore = stripWordPunctuation(rawSeg);
+  return looksLikeFileName(segCore) || looksLikeIdentifier(rawSeg);
+}
+
+/**
  * Report words that should be in backticks (filenames, identifiers with underscores).
+ * A spelling listed in ignoreWords is left for the title-case check instead.
  * Returns the set of word indices so title-case errors are skipped for those words.
  */
 function reportBacktickWords(opts) {
-  const { h, line, titleText, onError, lines } = opts;
+  const { h, line, titleText, onError, lines, ignoreWords } = opts;
   const words = stripLinksReplaceWithSpaces(stripInlineCode(titleText)).split(/\s+/).filter((w) => w.length > 0);
   const backtickWordIndices = new Set();
   for (let wi = 0; wi < words.length; wi++) {
     const raw = words[wi];
     const { core, prefix, suffix } = splitWordPunctuation(raw);
     if (!core) continue;
+    if (wordCoveredByIgnoreWords(raw, ignoreWords, segmentNeedsBackticks)) continue;
     const isFileName = looksLikeFileName(core);
     const isIdentifier = looksLikeIdentifier(raw);
     if (!isFileName && !isIdentifier) continue;
@@ -706,15 +711,16 @@ function ruleFunction(params, onError) {
   if (shouldSkipByPath(filePath, options)) return;
 
   const lowercaseWords = getLowercaseWords(options);
+  const ignoreWords = getIgnoreWords(options);
   const headings = extractHeadings(params.lines);
 
   const lines = params.lines;
   for (const h of headings) {
     const { titleText } = parseHeadingNumberPrefix(h.rawText);
     const line = lines[h.lineNumber - 1];
-    reportLinkTextTitleCase({ h, line, titleText, lowercaseWords, onError, lines });
-    const backtickWordIndices = reportBacktickWords({ h, line, titleText, onError, lines });
-    const result = checkTitleCase(titleText, lowercaseWords);
+    reportLinkTextTitleCase({ h, line, titleText, lowercaseWords, ignoreWords, onError, lines });
+    const backtickWordIndices = reportBacktickWords({ h, line, titleText, onError, lines, ignoreWords });
+    const result = checkTitleCase(titleText, lowercaseWords, ignoreWords);
     if (!result.valid) {
       reportTitleCaseErrors({ h, line, titleText, result, backtickWordIndices, onError, lines });
     }

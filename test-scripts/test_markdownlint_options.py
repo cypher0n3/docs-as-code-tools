@@ -1044,6 +1044,46 @@ Content.
         finally:
             path.unlink(missing_ok=True)
 
+    def test_ignore_words_accepts_exact_spelling(self) -> None:
+        content = """# T
+
+- [M](#using-macos-daily)
+
+## Using macOS Daily
+
+Content.
+"""
+        with tempfile.TemporaryDirectory(prefix="mdl_opts_") as tmp:
+            path = Path(tmp) / "f.md"
+            path.write_text(content, encoding="utf-8")
+            proc_default = run_markdownlint_with_config({}, path)
+            self.assertNotEqual(proc_default.returncode, 0)
+            proc = run_markdownlint_with_config(
+                {"heading-title-case": {"ignoreWords": ["macOS"]}},
+                path,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_ignore_words_rejects_different_case(self) -> None:
+        content = """# T
+
+- [M](#using-macos-daily)
+
+## Using MacOS Daily
+
+Content.
+"""
+        with tempfile.TemporaryDirectory(prefix="mdl_opts_") as tmp:
+            path = Path(tmp) / "f.md"
+            path.write_text(content, encoding="utf-8")
+            proc = run_markdownlint_with_config(
+                {"heading-title-case": {"ignoreWords": ["macOS"]}},
+                path,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            combined = (proc.stdout or "") + (proc.stderr or "")
+            self.assertIn("macOS", combined)
+
 
 class TestConfigHelperContextManager(unittest.TestCase):
     """temp_markdownlint_config context manager cleans up."""

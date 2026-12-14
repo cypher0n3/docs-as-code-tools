@@ -431,4 +431,260 @@ describe("heading-title-case", () => {
       assert.strictEqual(errors.length, 0);
     });
   });
+
+  describe("ignoreWords", () => {
+    const ignoreMac = { "heading-title-case": { ignoreWords: ["macOS"] } };
+
+    it("still flags macOS when ignoreWords is omitted", () => {
+      const errors = runRule(rule, ["# Using macOS Daily"]);
+      assert.ok(errors.some((e) => e.detail.includes("macOS") && e.detail.includes("capitalized")));
+    });
+
+    it("accepts a listed spelling as the first, middle, or last word", () => {
+      for (const line of ["# macOS Setup Guide", "# Daily macOS Notes", "# Setup for macOS"]) {
+        const errors = runRule(rule, [line], ignoreMac);
+        assert.strictEqual(errors.length, 0, line);
+      }
+    });
+
+    it("reports a case-only mismatch and fixes it to the listed spelling", () => {
+      for (const wrong of ["MacOS", "Macos"]) {
+        const errors = runRule(rule, [`# Using ${wrong} Daily`], ignoreMac);
+        assert.strictEqual(errors.length, 1, wrong);
+        assert.ok(errors[0].detail.includes(wrong));
+        assert.ok(errors[0].detail.includes("macOS"));
+        assert.strictEqual(errors[0].fixInfo.insertText, "macOS");
+      }
+    });
+
+    it("still checks every word that is not listed", () => {
+      const errors = runRule(rule, ["# macos daily notes"], ignoreMac);
+      const inserts = errors.map((e) => e.fixInfo && e.fixInfo.insertText);
+      assert.deepStrictEqual(inserts, ["macOS", "Daily", "Notes"]);
+    });
+
+    it("accepts a listed spelling with attached punctuation", () => {
+      const errors = runRule(rule, ["# See (macOS), Today"], ignoreMac);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("fixes a case mismatch and keeps attached punctuation", () => {
+      const errors = runRule(rule, ["# See (MacOS), Today"], ignoreMac);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "(macOS),");
+    });
+
+    it("accepts a listed spelling as a hyphenated segment", () => {
+      for (const line of ["# Pre-macOS Setup", "# macOS-Only Setup"]) {
+        const errors = runRule(rule, [line], ignoreMac);
+        assert.strictEqual(errors.length, 0, line);
+      }
+    });
+
+    it("fixes one hyphenated segment to the listed spelling", () => {
+      const lines = ["# Pre-MacOS Setup"];
+      const errors = runRule(rule, lines, ignoreMac);
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "macOS");
+      const [col, len] = errors[0].range;
+      assert.strictEqual(lines[0].slice(col - 1, col - 1 + len), "MacOS");
+    });
+
+    it("accepts a hyphenated listed spelling", () => {
+      const errors = runRule(rule, ["# Using Wi-Fi Daily"], {
+        "heading-title-case": { ignoreWords: ["Wi-Fi"] },
+      });
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("fixes a hyphenated listed word to the listed spelling", () => {
+      const lines = ["# Using wi-fi Daily"];
+      const errors = runRule(rule, lines, {
+        "heading-title-case": { ignoreWords: ["Wi-Fi"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "Wi-Fi");
+      const [col, len] = errors[0].range;
+      assert.strictEqual(lines[0].slice(col - 1, col - 1 + len), "wi-fi");
+    });
+
+    it("fixes Wi-fi to the listed Wi-Fi spelling", () => {
+      const errors = runRule(rule, ["# Using Wi-fi Daily"], {
+        "heading-title-case": { ignoreWords: ["Wi-Fi"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "Wi-Fi");
+    });
+
+    it("fixes a hyphenated listed word inside a longer compound", () => {
+      const lines = ["# Pre-wi-fi Setup"];
+      const errors = runRule(rule, lines, {
+        "heading-title-case": { ignoreWords: ["Wi-Fi"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "Wi-Fi");
+      const [col, len] = errors[0].range;
+      assert.strictEqual(lines[0].slice(col - 1, col - 1 + len), "wi-fi");
+    });
+
+    it("uses the first listed spelling when two entries differ only by case", () => {
+      const errors = runRule(rule, ["# Using MACOS Daily"], {
+        "heading-title-case": { ignoreWords: ["macOS", "MacOS"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "macOS");
+    });
+
+    it("skips blank ignoreWords entries", () => {
+      const errors = runRule(rule, ["# Using macOS Daily"], {
+        "heading-title-case": { ignoreWords: ["", "  ", "macOS"] },
+      });
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("ignores a non-array ignoreWords value", () => {
+      const errors = runRule(rule, ["# Using macOS Daily"], {
+        "heading-title-case": { ignoreWords: "macOS" },
+      });
+      assert.ok(errors.some((e) => e.detail.includes("macOS")));
+    });
+
+    it("applies ignoreWords inside link text", () => {
+      const errors = runRule(rule, ["## See [macOS Guide](path) Today"], ignoreMac);
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("applyTitleCase keeps listed spellings and fixes case mismatches", () => {
+      const mac = { ignoreWords: ["macOS"] };
+      assert.strictEqual(rule.applyTitleCase("using MacOS daily", mac), "Using macOS Daily");
+      assert.strictEqual(rule.applyTitleCase("See (macOS), today", mac), "See (macOS), Today");
+      assert.strictEqual(rule.applyTitleCase("pre-MacOS setup", mac), "Pre-macOS Setup");
+      assert.strictEqual(rule.applyTitleCase("using wi-fi daily", { ignoreWords: ["Wi-Fi"] }), "Using Wi-Fi Daily");
+      assert.strictEqual(rule.applyTitleCase("Pre-wi-fi Setup", { ignoreWords: ["Wi-Fi"] }), "Pre-Wi-Fi Setup");
+      assert.strictEqual(
+        rule.applyTitleCase("See [MacOS guide](path) today", mac),
+        "See [macOS Guide](path) Today",
+      );
+    });
+
+    it("accepts listed Node.js, ASP.NET, and my_tool without backticks", () => {
+      const opts = {
+        "heading-title-case": { ignoreWords: ["Node.js", "ASP.NET", "my_tool"] },
+      };
+      for (const line of ["# Using Node.js Daily", "# Using ASP.NET Daily", "# Using my_tool Daily"]) {
+        const errors = runRule(rule, [line], opts);
+        assert.strictEqual(errors.length, 0, line);
+      }
+    });
+
+    it("fixes a case-only mismatch of a listed file-like word to that spelling", () => {
+      const errors = runRule(rule, ["# Using node.js Daily"], {
+        "heading-title-case": { ignoreWords: ["Node.js"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "Node.js");
+      assert.ok(!errors[0].detail.toLowerCase().includes("backtick"));
+    });
+
+    it("fixes My_Tool to the listed my_tool spelling", () => {
+      const errors = runRule(rule, ["# Using My_Tool Daily"], {
+        "heading-title-case": { ignoreWords: ["my_tool"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.strictEqual(errors[0].fixInfo.insertText, "my_tool");
+      assert.ok(!errors[0].detail.toLowerCase().includes("backtick"));
+    });
+
+    it("accepts a listed spelling that includes punctuation", () => {
+      const opts = { "heading-title-case": { ignoreWords: ["g++", ".NET"] } };
+      for (const line of ["# Using g++ Daily", "# Using .NET Daily", "# See (g++), Today"]) {
+        const errors = runRule(rule, [line], opts);
+        assert.strictEqual(errors.length, 0, line);
+      }
+    });
+
+    it("fixes a punctuated listed spelling and keeps surrounding punctuation", () => {
+      const gpp = runRule(rule, ["# Using G++ Daily"], {
+        "heading-title-case": { ignoreWords: ["g++"] },
+      });
+      assert.strictEqual(gpp.length, 1);
+      assert.strictEqual(gpp[0].fixInfo.insertText, "g++");
+      const dotnet = runRule(rule, ["# Using .net Daily"], {
+        "heading-title-case": { ignoreWords: [".NET"] },
+      });
+      assert.strictEqual(dotnet.length, 1);
+      assert.strictEqual(dotnet[0].fixInfo.insertText, ".NET");
+    });
+
+    it("prefers the longer listed spelling when entries overlap", () => {
+      const wifi = runRule(rule, ["# Using Wi-Fi Daily"], {
+        "heading-title-case": { ignoreWords: ["Wi", "Wi-Fi"] },
+      });
+      assert.strictEqual(wifi.length, 0);
+      const gpp = runRule(rule, ["# Using g++ Daily"], {
+        "heading-title-case": { ignoreWords: ["g++", "g"] },
+      });
+      assert.strictEqual(gpp.length, 0);
+    });
+
+    it("does not wrap a hyphenated compound when the file-like segment is listed", () => {
+      const errors = runRule(rule, ["## Pre-Node.js Setup"], {
+        "heading-title-case": { ignoreWords: ["Node.js"] },
+      });
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("does not wrap a listed leading-dot name inside punctuation", () => {
+      const errors = runRule(rule, ["## Using (.gitignore) Today"], {
+        "heading-title-case": { ignoreWords: [".gitignore"] },
+      });
+      assert.strictEqual(errors.length, 0);
+    });
+
+    it("still suggests backticks when an unlisted file name sits beside a listed spelling", () => {
+      const errors = runRule(rule, ["## README.md-Node.js Notes"], {
+        "heading-title-case": { ignoreWords: ["Node.js"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.ok(errors[0].detail.toLowerCase().includes("backtick"));
+      assert.strictEqual(errors[0].fixInfo.insertText, "`README.md-Node.js`");
+    });
+
+    it("still suggests backticks for an unlisted hyphenated file name", () => {
+      const errors = runRule(rule, ["## Pre-foo.js Setup"], {
+        "heading-title-case": { ignoreWords: ["Node.js"] },
+      });
+      assert.strictEqual(errors.length, 1);
+      assert.ok(errors[0].detail.toLowerCase().includes("backtick"));
+      assert.strictEqual(errors[0].fixInfo.insertText, "`Pre-foo.js`");
+    });
+
+    it("still title-cases punctuation on words that are not listed", () => {
+      const gpp = runRule(rule, ["# Using g++ Daily"]);
+      assert.strictEqual(gpp.length, 1);
+      assert.strictEqual(gpp[0].fixInfo.insertText, "G++");
+      const dotnet = runRule(rule, ["# Using .net Daily"]);
+      assert.strictEqual(dotnet.length, 1);
+      assert.strictEqual(dotnet[0].fixInfo.insertText, ".Net");
+    });
+
+    it("applyTitleCase keeps punctuated and file-like listed spellings", () => {
+      assert.strictEqual(
+        rule.applyTitleCase("using node.js today", { ignoreWords: ["Node.js"] }),
+        "Using Node.js Today",
+      );
+      assert.strictEqual(
+        rule.applyTitleCase("using g++ today", { ignoreWords: ["g++"] }),
+        "Using g++ Today",
+      );
+      assert.strictEqual(
+        rule.applyTitleCase("using G++ today", { ignoreWords: ["g++"] }),
+        "Using g++ Today",
+      );
+      assert.strictEqual(
+        rule.applyTitleCase("using .net today", { ignoreWords: [".NET"] }),
+        "Using .NET Today",
+      );
+    });
+  });
 });
