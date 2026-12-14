@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const { iterateFenceLines, parseFenceInfo } = require("./fence-lines.js");
 
 /**
  * Shared helpers for markdownlint custom rules.
@@ -52,37 +53,16 @@ function stripInlineCode(line) {
 
 /**
  * Iterate over lines that are outside fenced code blocks (``` and ~~~).
+ * A closer must use the same marker, be at least as long as the opener, have no info string,
+ * and sit in the same blockquote the fence opened in.
  *
  * @param {string[]} lines - All lines
  * @yields {{ lineNumber: number, line: string, trimmed: string }}
  */
 function* iterateNonFencedLines(lines) {
-  let inFence = false;
-  let fenceMarker = null;
-
-  for (let index = 0; index < lines.length; index++) {
-    const lineNumber = index + 1;
-    const line = lines[index];
-    const trimmed = line.trim();
-
-    const fenceMatch = trimmed.match(/^(```+|~~~+)/);
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceMarker = marker;
-      } else if (fenceMarker[0] === marker[0] && marker.length >= fenceMarker.length) {
-        inFence = false;
-        fenceMarker = null;
-      }
-      continue;
-    }
-
-    if (inFence) {
-      continue;
-    }
-
-    yield { lineNumber, line, trimmed };
+  for (const entry of iterateFenceLines(lines)) {
+    if (entry.inFencedBlock) continue;
+    yield { lineNumber: entry.lineNumber, line: entry.line, trimmed: entry.line.trim() };
   }
 }
 
@@ -463,53 +443,21 @@ function lineMatchesException(line, filePath, compiledExceptions) {
 }
 
 /**
- * Parse fence line (e.g. "```text" or "~~~") to get info string (first word, lowercased).
- * @param {string} line - Fence delimiter line
- * @returns {string} Block type or ""
- */
-function parseFenceInfo(line) {
-  const trimmed = line.trim();
-  const match = trimmed.match(/^(```+|~~~+)\s*(\S*)/);
-  if (!match) {
-    return "";
-  }
-  const rest = match[2].trim();
-  const first = rest.split(/\s+/)[0] || "";
-  return first.toLowerCase();
-}
-
-/**
- * Iterate all lines with fence state; yields { lineNumber, line, inFencedBlock, blockType } for each line.
- * Fence delimiter lines are not yielded; blockType is the info string (first word) of the opening fence.
+ * Iterate content lines with fence state.
+ * Fence delimiter lines are not yielded.
+ * blockType is the info word of the opening fence.
+ * Uses the same scan as iterateNonFencedLines.
  * @param {string[]} lines - All lines
  * @yields {{ lineNumber: number, line: string, inFencedBlock: boolean, blockType: string }}
  */
 function* iterateLinesWithFenceInfo(lines) {
-  let inFence = false;
-  let fenceMarker = null;
-  let blockType = "";
-
-  for (let index = 0; index < lines.length; index++) {
-    const lineNumber = index + 1;
-    const line = lines[index];
-    const trimmed = line.trim();
-    const fenceMatch = trimmed.match(/^(```+|~~~+)/);
-
-    if (fenceMatch) {
-      const marker = fenceMatch[1];
-      if (!inFence) {
-        inFence = true;
-        fenceMarker = marker;
-        blockType = parseFenceInfo(line);
-      } else if (fenceMarker[0] === marker[0] && marker.length >= fenceMarker.length) {
-        inFence = false;
-        fenceMarker = null;
-        blockType = "";
-      }
-      continue;
-    }
-
-    yield { lineNumber, line, inFencedBlock: inFence, blockType };
+  for (const entry of iterateFenceLines(lines)) {
+    yield {
+      lineNumber: entry.lineNumber,
+      line: entry.line,
+      inFencedBlock: entry.inFencedBlock,
+      blockType: entry.blockType,
+    };
   }
 }
 
@@ -656,6 +604,197 @@ function* iterateProseBlocks(lines) {
   if (block.length > 0) yield block;
 }
 
+/**
+ * Strip leading and trailing punctuation so "word," and "(word)" compare as "word".
+ * Internal punctuation such as "Node.js" or "O'Reilly" stays.
+ * @param {string} word
+ * @returns {string}
+ */
+function stripWordPunctuation(word) {
+  return word.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "").trim();
+}
+
+/**
+ * Replace the core of a token and keep the punctuation around it.
+ * @param {string} rawSeg
+ * @param {string} core
+ * @param {string} correctedCore
+ * @returns {string}
+ */
+function replaceCore(rawSeg, core, correctedCore) {
+  const firstAlpha = rawSeg.search(/[A-Za-z0-9]/);
+  if (firstAlpha < 0) return rawSeg;
+  const runLen = rawSeg.slice(firstAlpha, firstAlpha + core.length) === core
+    ? core.length
+    : (rawSeg.slice(firstAlpha).match(/^[A-Za-z0-9]+/)?.[0].length ?? 0);
+  return rawSeg.slice(0, firstAlpha) + correctedCore + rawSeg.slice(firstAlpha + runLen);
+}
+
+/**
+ * First listed spelling for each ignoreWords entry, keyed by lower case.
+ * Non-arrays and blank entries are ignored.
+ * The key keeps the entry's punctuation, so "g++" and ".NET" stay distinct from "g" and "NET".
+ * @param {{ ignoreWords?: string[] }} [options]
+ * @returns {Map<string, string>}
+ */
+function getIgnoreWords(options) {
+  const map = new Map();
+  const raw = options && options.ignoreWords;
+  if (!Array.isArray(raw)) return map;
+  for (const item of raw) {
+    const spelling = String(item).trim();
+    const key = spelling.toLowerCase();
+    if (spelling && !map.has(key)) map.set(key, spelling);
+  }
+  return map;
+}
+
+/** Characters that may sit around a listed spelling without being part of it. */
+const RE_PUNCT_SHELL = /^[^A-Za-z0-9]*$/;
+
+/**
+ * @param {string} text
+ * @param {string} key
+ * @param {string} spelling
+ * @param {number} at
+ * @returns {{ key: string, spelling: string, before: string, after: string, matched: string, exact: boolean }|null}
+ */
+function hitAt(text, key, spelling, at) {
+  const before = text.slice(0, at);
+  const after = text.slice(at + key.length);
+  if (!RE_PUNCT_SHELL.test(before) || !RE_PUNCT_SHELL.test(after)) return null;
+  const matched = text.slice(at, at + key.length);
+  return { key, spelling, before, after, matched, exact: matched === spelling };
+}
+
+/**
+ * @param {{ key: string }|null} best
+ * @param {{ key: string }|null} hit
+ * @returns {{ key: string }|null}
+ */
+function longerHit(best, hit) {
+  if (!hit) return best;
+  if (!best || hit.key.length > best.key.length) return hit;
+  return best;
+}
+
+/**
+ * Longest listed spelling inside text, with only punctuation before and after it.
+ * @param {string} text
+ * @param {Map<string, string>} ignoreWords
+ * @returns {{ key: string, spelling: string, before: string, after: string, matched: string, exact: boolean }|null}
+ */
+function ignoreHitInText(text, ignoreWords) {
+  const lower = text.toLowerCase();
+  let best = null;
+  for (const [key, spelling] of ignoreWords) {
+    if (!key) continue;
+    let from = 0;
+    while (from < lower.length) {
+      const at = lower.indexOf(key, from);
+      if (at < 0) break;
+      best = longerHit(best, hitAt(text, key, spelling, at));
+      from = at + 1;
+    }
+  }
+  return best;
+}
+
+/**
+ * Longest ignore-word window starting at start, so "Wi-Fi" wins over "Wi".
+ * Later windows are longer, and the last hit is kept.
+ * @param {string[]} rawSegments
+ * @param {number} start
+ * @param {Map<string, string>} ignoreWords
+ * @returns {{ end: number, rawSpan: string, hit: object }|null}
+ */
+function longestIgnoreMatch(rawSegments, start, ignoreWords) {
+  let best = null;
+  for (let end = start; end < rawSegments.length; end++) {
+    const rawSpan = rawSegments.slice(start, end + 1).join("-");
+    const hit = ignoreHitInText(rawSpan, ignoreWords);
+    if (!hit) continue;
+    best = { end, hit, rawSpan };
+  }
+  return best;
+}
+
+/**
+ * Walk hyphen-separated spans. An ignoreWords hit may cover several segments.
+ * A listed spelling is matched with its punctuation, so "g++" matches "g++" and ".NET" matches ".NET".
+ * Punctuation around that spelling, such as "(macOS),", stays attached.
+ * @param {string} raw
+ * @param {Map<string, string>} ignoreWords
+ * @param {function(object): void} onSpan
+ */
+function forEachWordSpan(raw, ignoreWords, onSpan) {
+  const rawSegments = raw.split(/-/);
+  const useIgnore = Boolean(ignoreWords && ignoreWords.size > 0);
+  let index = 0;
+  while (index < rawSegments.length) {
+    const found = useIgnore ? longestIgnoreMatch(rawSegments, index, ignoreWords) : null;
+    if (found) {
+      onSpan({
+        kind: "ignore",
+        j: index,
+        end: found.end,
+        rawSpan: found.rawSpan,
+        hit: found.hit,
+        rawSegments,
+      });
+      index = found.end + 1;
+      continue;
+    }
+    onSpan({ kind: "plain", j: index, rawSeg: rawSegments[index], rawSegments });
+    index += 1;
+  }
+}
+
+/**
+ * True when listed spellings cover raw and no plain segment still needs its own report.
+ * @param {string} raw
+ * @param {Map<string, string>} ignoreWords
+ * @param {function(string): boolean} segmentNeedsReport
+ * @returns {boolean}
+ */
+function wordCoveredByIgnoreWords(raw, ignoreWords, segmentNeedsReport) {
+  if (!ignoreWords || ignoreWords.size === 0) return false;
+  let listed = false;
+  let unlisted = false;
+  forEachWordSpan(raw, ignoreWords, (span) => {
+    if (span.kind === "ignore") {
+      listed = true;
+      return;
+    }
+    if (segmentNeedsReport(span.rawSeg)) unlisted = true;
+  });
+  return listed && !unlisted;
+}
+
+/**
+ * Push an error when a listed word is present in the wrong case.
+ * An exact spelling pushes nothing.
+ * @param {object[]} errors
+ * @param {number} wordIndex
+ * @param {object} span
+ */
+function appendIgnoreMismatch(errors, wordIndex, span) {
+  if (span.hit.exact) return;
+  const coversAll = span.j === 0 && span.end === span.rawSegments.length - 1;
+  const error = {
+    detail: `Word "${span.hit.matched}" should be "${span.hit.spelling}" (listed spelling).`,
+    wordIndex,
+    insertText: span.hit.before + span.hit.spelling + span.hit.after,
+  };
+  if (!coversAll) {
+    let segmentOffset = 0;
+    for (let k = 0; k < span.j; k++) segmentOffset += span.rawSegments[k].length + 1;
+    error.segmentOffset = segmentOffset;
+    error.segmentLength = span.rawSpan.length;
+  }
+  errors.push(error);
+}
+
 module.exports = {
   stripInlineCode,
   iterateNonFencedLines,
@@ -676,6 +815,12 @@ module.exports = {
   lineMatchesException,
   isRuleSuppressedByComment,
   isSubCheckSuppressedByComment,
+  stripWordPunctuation,
+  replaceCore,
+  getIgnoreWords,
+  forEachWordSpan,
+  wordCoveredByIgnoreWords,
+  appendIgnoreMismatch,
   RE_ATX_HEADING,
   RE_NUMBERING_PREFIX,
 };

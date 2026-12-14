@@ -176,6 +176,15 @@ describe("ascii-only", () => {
     assert.strictEqual(goBlockErrors.length, 0, "no errors in ```go block when only text is in disallow list");
   });
 
+  it("does not end a yaml fence on a second yaml marker when only text blocks are checked", () => {
+    const lines = ["```yaml", "```yaml", "Arrow \u2192 inside", "```"];
+    const errors = runRule(rule, lines, {
+      allowUnicodeInCodeBlocks: false,
+      disallowUnicodeInCodeBlockTypes: ["text"],
+    }, "doc.md");
+    assert.strictEqual(errors.length, 0);
+  });
+
   it("disallowUnicodeInCodeBlockTypes: [] with allowUnicodeInCodeBlocks false checks all blocks", () => {
     const lines = ["```go", "Arrow \u2192", "```"];
     const errors = runRule(rule, lines, {
