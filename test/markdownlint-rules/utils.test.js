@@ -11,6 +11,8 @@ const {
   compileExceptionPatterns,
   isRuleSuppressedByComment,
   isSubCheckSuppressedByComment,
+  iterateLinesWithFenceInfo,
+  iterateNonFencedLines,
   iterateProseBlocks,
   lineMatchesException,
   matchGlob,
@@ -467,6 +469,186 @@ describe("utils", () => {
       const blocks = Array.from(iterateProseBlocks(lines));
       assert.strictEqual(blocks.length, 1);
       assert.strictEqual(blocks[0].length, 3);
+    });
+  });
+
+  describe("iterateNonFencedLines", () => {
+    const yielded = (lines) => [...iterateNonFencedLines(lines)].map((entry) => entry.line);
+
+    it("does not close a fence when a later marker carries an info string", () => {
+      const lines = [
+        "Before.",
+        "```text",
+        "**Bold line**",
+        "```text",
+        "Title Case Words:",
+        "",
+        "This sentence follows the colon.",
+        "```",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["Before.", "After."]);
+    });
+
+    it("skips the interior of a fence written inside a blockquote", () => {
+      const lines = [
+        "# Blockquote Fence",
+        "",
+        "> ```text",
+        "> **Bold line**",
+        "> key: value",
+        "> # comment",
+        "> Title Case Words:",
+        "> seen after the colon",
+        "> ```",
+        "",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["# Blockquote Fence", "", "", "After."]);
+    });
+
+    it("does not close a blockquote fence on an inner marker with an info string", () => {
+      const lines = [
+        "> ```text",
+        "> **Bold line**",
+        "> ```text",
+        "> Title Case Words:",
+        "> ```",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("skips a tilde fence and a nested blockquote fence", () => {
+      const tilde = ["> ~~~text", "> Implementer:", "> ~~~", "After tilde."];
+      const nested = ["> > ```text", "> > inside", "> > ```", "After nested."];
+      assert.deepStrictEqual(yielded(tilde), ["After tilde."]);
+      assert.deepStrictEqual(yielded(nested), ["After nested."]);
+    });
+
+    it("does not close a blockquote fence with a shorter marker", () => {
+      const lines = ["> ````text", "> ```", "> inside", "> ````", "After."];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("still yields a blockquote line that is not a fence", () => {
+      const lines = ["> This is quoted prose.", "Next."];
+      assert.deepStrictEqual(yielded(lines), ["> This is quoted prose.", "Next."]);
+    });
+
+    it("keeps a quoted fence marker inside a top-level fence", () => {
+      const lines = [
+        "## Example",
+        "",
+        "```markdown",
+        "> ```text",
+        "> **Bold line**",
+        "> ```",
+        "**Not A Heading:**",
+        "Prose inside outer fence.",
+        "```",
+        "",
+        "## Real Heading With bad case",
+      ];
+      assert.deepStrictEqual(yielded(lines), [
+        "## Example",
+        "",
+        "",
+        "## Real Heading With bad case",
+      ]);
+    });
+
+    it("ends a blockquote fence when the blockquote ends", () => {
+      const lines = [
+        "> ```text",
+        "> unclosed snippet",
+        "",
+        "## Next Section",
+        "",
+        "**Bold Heading:**",
+      ];
+      assert.deepStrictEqual(yielded(lines), [
+        "",
+        "## Next Section",
+        "",
+        "**Bold Heading:**",
+      ]);
+    });
+
+    it("does not close a depth-2 fence on a depth-1 marker", () => {
+      const lines = [
+        "> > ```text",
+        "> > inside",
+        "> ```",
+        "> > still fenced",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("does not close a depth-2 fence on a depth-0 marker", () => {
+      const lines = [
+        "> > ```text",
+        "> > inside",
+        "```",
+        "> > still fenced",
+        "```",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("skips a fence whose blockquote markers have spaces between them", () => {
+      const lines = [
+        ">  > ```text",
+        ">  > **Bold:**",
+        ">  > ```",
+        "After.",
+      ];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("keeps a blockquote fence open on a bare marker line", () => {
+      const lines = ["> ```text", "> line", ">", "> still", "> ```", "After."];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("does not treat an inline span of three backticks as a fence", () => {
+      const lines = [
+        "## Intro",
+        "",
+        "```code``` is an inline code span.",
+        "",
+        "## Bad title case heading",
+        "",
+        "**Bold Heading:**",
+      ];
+      assert.deepStrictEqual(yielded(lines), lines);
+    });
+
+    it("skips a tilde fence whose info string contains a backtick", () => {
+      const lines = ["~~~ `code`", "inside", "~~~", "After."];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+
+    it("does not close a backtick fence with a tilde marker", () => {
+      const lines = ["```", "inside", "~~~", "still", "```", "After."];
+      assert.deepStrictEqual(yielded(lines), ["After."]);
+    });
+  });
+
+  describe("iterateLinesWithFenceInfo", () => {
+    it("does not close a fence on a second marker that still has an info string", () => {
+      const lines = ["```yaml", "```yaml", "caf\u00e9", "```", "After."];
+      const got = [...iterateLinesWithFenceInfo(lines)];
+      assert.deepStrictEqual(
+        got.map((entry) => ({ line: entry.line, inFencedBlock: entry.inFencedBlock, blockType: entry.blockType })),
+        [
+          { line: "```yaml", inFencedBlock: true, blockType: "yaml" },
+          { line: "caf\u00e9", inFencedBlock: true, blockType: "yaml" },
+          { line: "After.", inFencedBlock: false, blockType: "" },
+        ],
+      );
     });
   });
 });

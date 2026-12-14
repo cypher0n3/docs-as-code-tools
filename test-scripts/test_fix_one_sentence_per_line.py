@@ -43,6 +43,64 @@ def _run_markdownlint(
 class TestFixOneSentencePerLine(unittest.TestCase):
     """Test that one-sentence-per-line fixInfo is applied by markdownlint --fix."""
 
+    def test_fix_leaves_blockquote_fence_byte_identical(self) -> None:
+        """checkCrossLine --fix does not join lines inside a blockquote fence."""
+        content = (
+            "# Blockquote Fence\n\n"
+            "> ```text\n"
+            "> **Bold line**\n"
+            "> key: value\n"
+            "> # comment\n"
+            "> Title Case Words:\n"
+            "> seen after the colon\n"
+            "> ```\n"
+        )
+        overrides = {
+            "default": False,
+            "one-sentence-per-line": {"checkCrossLine": True},
+        }
+        with tempfile.TemporaryDirectory(prefix="fix_one_sentence_") as tmp:
+            path = Path(tmp) / "test.md"
+            path.write_text(content, encoding="utf-8")
+            proc_fix = _run_markdownlint(path, fix=True, config_overrides=overrides)
+            self.assertEqual(proc_fix.returncode, 0, f"--fix should succeed: {proc_fix.stderr}")
+            self.assertEqual(path.read_text(encoding="utf-8"), content)
+
+    def test_fix_leaves_nested_blockquote_fences_byte_identical(self) -> None:
+        """A shallower marker or spaced nested quote does not expose fence text to --fix."""
+        samples = (
+            (
+                "> > ```text\n"
+                "> > inside\n"
+                "> ```\n"
+                "> > First sentence. Second sentence.\n"
+                "After.\n"
+            ),
+            (
+                "> > ```text\n"
+                "> > inside\n"
+                "```\n"
+                "> > First sentence. Second sentence.\n"
+                "```\n"
+                "After.\n"
+            ),
+            (
+                ">  > ```text\n"
+                ">  > First sentence. Second sentence.\n"
+                ">  > ```\n"
+                "After.\n"
+            ),
+        )
+        overrides = {"default": False, "one-sentence-per-line": {}}
+        for content in samples:
+            with tempfile.TemporaryDirectory(prefix="fix_one_sentence_") as tmp:
+                path = Path(tmp) / "test.md"
+                path.write_text(content, encoding="utf-8")
+                proc_fix = _run_markdownlint(path, fix=True, config_overrides=overrides)
+                detail = proc_fix.stderr or proc_fix.stdout
+                self.assertEqual(proc_fix.returncode, 0, detail)
+                self.assertEqual(path.read_text(encoding="utf-8"), content)
+
     def test_fix_splits_all_sentences_in_one_pass(self) -> None:
         # One run of --fix splits all sentence boundaries (paragraph).
         content_before = """# Test

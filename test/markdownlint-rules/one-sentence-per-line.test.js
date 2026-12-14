@@ -581,7 +581,75 @@ describe("one-sentence-per-line", () => {
       assert.strictEqual(runRule(rule, lines, CROSS_ON).length, 0);
     });
 
-    it("does not report across fenced code fence", () => {
+    it("does not join lines inside a blockquote fence", () => {
+    const lines = [
+      "# Blockquote Fence",
+      "",
+      "> ```text",
+      "> **Bold line**",
+      "> key: value",
+      "> # comment",
+      "> Title Case Words:",
+      "> seen after the colon",
+      "> ```",
+    ];
+    const errors = runRule(rule, lines, CROSS_ON);
+    assert.strictEqual(errors.length, 0);
+  });
+
+  it("keeps a depth-2 line fenced after a shallower marker", () => {
+    const lines = [
+      "> > ```text",
+      "> > inside",
+      "> ```",
+      "> > First sentence. Second sentence.",
+      "After.",
+    ];
+    assert.strictEqual(runRule(rule, lines).length, 0);
+  });
+
+  it("keeps a depth-2 line fenced after a top-level marker", () => {
+    const lines = [
+      "> > ```text",
+      "> > inside",
+      "```",
+      "> > First sentence. Second sentence.",
+      "```",
+      "After.",
+    ];
+    assert.strictEqual(runRule(rule, lines).length, 0);
+  });
+
+  it("does not report two sentences inside a spaced nested blockquote fence", () => {
+    const lines = [
+      ">  > ```text",
+      ">  > First sentence. Second sentence.",
+      ">  > ```",
+      "After.",
+    ];
+    assert.strictEqual(runRule(rule, lines).length, 0);
+  });
+
+  it("does not report multiple sentences inside a blockquote fence", () => {
+    const lines = [
+      "> ```text",
+      "> First sentence. Second sentence.",
+      "> ```",
+    ];
+    const errors = runRule(rule, lines, CROSS_ON);
+    assert.strictEqual(errors.length, 0);
+  });
+
+  it("still joins wrapped prose in a blockquote that is not a fence", () => {
+    const lines = [
+      "> first part of the sentence",
+      "> keeps going here.",
+    ];
+    const errors = runRule(rule, lines, CROSS_ON);
+    assert.ok(errors.some((err) => err.fixInfo));
+  });
+
+  it("does not report across fenced code fence", () => {
       const lines = [
         "introductory text",
         "```",
