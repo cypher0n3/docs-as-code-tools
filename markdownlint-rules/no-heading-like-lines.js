@@ -1,7 +1,7 @@
 "use strict";
 
 const path = require("path");
-const { extractHeadings, isRuleSuppressedByComment, pathMatchesAny } = require("./utils.js");
+const { extractHeadings, isRuleSuppressedByComment, iterateNonFencedLines, pathMatchesAny } = require("./utils.js");
 
 /** True if heading-title-case.js was successfully required (present in same rules dir). */
 let hasHeadingTitleCase = false;
@@ -129,12 +129,12 @@ function buildConvertToHeadingInsertText(opts) {
   return headingLine;
 }
 
-/** True if there is a non-blank line after index that is not an ATX heading (prose after). */
+/** True if a non-blank, non-heading line outside any fence follows index. */
 function hasProseAfter(lines, index) {
-  for (let i = index + 1; i < lines.length; i++) {
-    const t = lines[i].trim();
-    if (!t) continue;
-    if (t.startsWith("#")) return false;
+  for (const { lineNumber, trimmed } of iterateNonFencedLines(lines)) {
+    if (lineNumber <= index + 1) continue;
+    if (!trimmed) continue;
+    if (trimmed.startsWith("#")) return false;
     return true;
   }
   return false;
@@ -263,11 +263,10 @@ function ruleFunction(params, onError) {
   if (Array.isArray(excludePathPatterns) && excludePathPatterns.length > 0 && pathMatchesAny(filePath, excludePathPatterns)) {
     return;
   }
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const trimmedLine = line.trim();
-    if (!trimmedLine) continue;
-    const match = getMatchForLine(trimmedLine, lines, index, punctuationMarks);
+  for (const { lineNumber, line, trimmed } of iterateNonFencedLines(lines)) {
+    if (!trimmed) continue;
+    const index = lineNumber - 1;
+    const match = getMatchForLine(trimmed, lines, index, punctuationMarks);
     if (match) reportHeadingLikeError(line, index, match, ctx);
   }
 }
