@@ -377,3 +377,111 @@ Content.
             self.assertEqual(proc.returncode, 0)
         finally:
             path.unlink(missing_ok=True)
+
+    def test_fix_ignore_words_to_listed_spelling(self) -> None:
+        """ignoreWords keeps an exact spelling and fixes any other case to that spelling."""
+        content_before = (
+            "# Using MacOS Daily\n\n"
+            "## Using macOS Daily\n\n"
+            "Already listed.\n\n"
+            "## Pre-MacOS Setup\n\n"
+            "Hyphenated segment.\n\n"
+            "## See (Macos) Today\n\n"
+            "Punctuation stays attached.\n\n"
+            "## Using wi-fi Daily\n\n"
+            "Hyphenated listed word.\n"
+        )
+        content_after = (
+            "# Using macOS Daily\n\n"
+            "## Using macOS Daily\n\n"
+            "Already listed.\n\n"
+            "## Pre-macOS Setup\n\n"
+            "Hyphenated segment.\n\n"
+            "## See (macOS) Today\n\n"
+            "Punctuation stays attached.\n\n"
+            "## Using Wi-Fi Daily\n\n"
+            "Hyphenated listed word.\n"
+        )
+        overrides = {
+            "default": False,
+            "heading-title-case": {"ignoreWords": ["macOS", "Wi-Fi"]},
+        }
+        with tempfile.TemporaryDirectory(prefix="fix_title_case_") as tmp:
+            path = Path(tmp) / "test.md"
+            path.write_text(content_before, encoding="utf-8")
+            proc = run_markdownlint_with_config(overrides, path, fix=False)
+            self.assertNotEqual(proc.returncode, 0, "expected lint errors before fix")
+            proc_fix = run_markdownlint_with_config(overrides, path, fix=True)
+            self.assertEqual(proc_fix.returncode, 0, proc_fix.stderr)
+            actual = path.read_text(encoding="utf-8")
+            self.assertEqual(actual, content_after)
+
+    def test_fix_listed_spellings_with_punctuation(self) -> None:
+        """A listed punctuated spelling is kept, and a case mismatch uses it."""
+        content_before = (
+            "# Using node.js Daily\n\n"
+            "Case mismatch.\n\n"
+            "## Using Node.js Daily\n\n"
+            "Listed file name.\n\n"
+            "## Using my_tool Daily\n\n"
+            "Listed identifier.\n\n"
+            "## Using .net Daily\n\n"
+            "Listed punctuation.\n\n"
+            "## Using g++ Daily\n\n"
+            "Listed punctuation stays.\n"
+        )
+        content_after = (
+            "# Using Node.js Daily\n\n"
+            "Case mismatch.\n\n"
+            "## Using Node.js Daily\n\n"
+            "Listed file name.\n\n"
+            "## Using my_tool Daily\n\n"
+            "Listed identifier.\n\n"
+            "## Using .NET Daily\n\n"
+            "Listed punctuation.\n\n"
+            "## Using g++ Daily\n\n"
+            "Listed punctuation stays.\n"
+        )
+        overrides = {
+            "default": False,
+            "heading-title-case": {"ignoreWords": ["Node.js", "my_tool", ".NET", "g++"]},
+        }
+        with tempfile.TemporaryDirectory(prefix="fix_title_case_") as tmp:
+            path = Path(tmp) / "test.md"
+            path.write_text(content_before, encoding="utf-8")
+            proc = run_markdownlint_with_config(overrides, path, fix=False)
+            self.assertNotEqual(proc.returncode, 0, "expected lint errors before fix")
+            proc_fix = run_markdownlint_with_config(overrides, path, fix=True)
+            self.assertEqual(proc_fix.returncode, 0, proc_fix.stderr)
+            self.assertEqual(path.read_text(encoding="utf-8"), content_after)
+
+    def test_fix_listed_spelling_inside_compound(self) -> None:
+        """A listed spelling in a compound or in punctuation is not wrapped."""
+        content_before = (
+            "# Doc\n\n"
+            "## Pre-Node.js Setup\n\n"
+            "Compound.\n\n"
+            "## Using (.gitignore) Today\n\n"
+            "Punctuation.\n\n"
+            "## Pre-foo.js Setup\n\n"
+            "Unlisted file name.\n"
+        )
+        content_after = (
+            "# Doc\n\n"
+            "## Pre-Node.js Setup\n\n"
+            "Compound.\n\n"
+            "## Using (.gitignore) Today\n\n"
+            "Punctuation.\n\n"
+            "## `Pre-foo.js` Setup\n\n"
+            "Unlisted file name.\n"
+        )
+        overrides = {
+            "default": False,
+            "heading-title-case": {"ignoreWords": ["Node.js", ".gitignore"]},
+        }
+        with tempfile.TemporaryDirectory(prefix="fix_title_case_") as tmp:
+            path = Path(tmp) / "test.md"
+            path.write_text(content_before, encoding="utf-8")
+            proc_fix = run_markdownlint_with_config(overrides, path, fix=True)
+            self.assertEqual(proc_fix.returncode, 0, proc_fix.stderr)
+            self.assertEqual(path.read_text(encoding="utf-8"), content_after)

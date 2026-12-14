@@ -71,10 +71,12 @@ document-length:
 # Options (all optional):
 #   lowercaseWords: list of strings; words that must be lowercase in middle (extends default list)
 #   lowercaseWordsReplaceDefault: bool (default false); true = use only lowercaseWords list, no built-in default
+#   ignoreWords: list of strings (default empty); exact spellings kept as written, including punctuation (g++, .NET) and file-like or identifier words, which are not wrapped in backticks
 #   excludePathPatterns: list of globs; skip this rule for matching file paths
 # heading-title-case:
 #   lowercaseWords: ["through"]
 #   lowercaseWordsReplaceDefault: true
+#   ignoreWords: ["macOS"]
 
 # no-heading-like-lines: report lines that look like headings but are not (e.g. **Text:**, 1. **Text**, MD036-style **Intro**). Fixable.
 # Options (all optional):

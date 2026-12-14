@@ -50,7 +50,7 @@ To use one or more of these rules in another repo:
 2. Copy the rule file(s) you want (e.g. `ascii-only.js`, `no-heading-like-lines.js`) into `.markdownlint-rules`.
 3. If a rule depends on helpers, copy those too.
    Most rules require `utils.js` (see [Shared Helper](#shared-helper) for the full list).
-   Copy `utils.js` into `.markdownlint-rules` and do **not** list it in `customRules` (see below).
+   Copy `utils.js` and `fence-lines.js` into `.markdownlint-rules` and do **not** list them in `customRules` (see below).
    **no-heading-like-lines** optionally uses `heading-title-case.js` and `heading-numbering.js` when `convertToHeading: true` (for AP title case and number prefixes); copy those into the same directory only if you want that behavior.
 4. In the repo root, in `.markdownlint-cli2.jsonc` (or your config file), add the rule name(s) to the `customRules` array and set `customRulePaths` so it points at your `.markdownlint-rules` folder (see [markdownlint-cli2 custom rules](https://github.com/DavidAnson/markdownlint-cli2#custom-rules)).
 5. For rules that accept options, add a section under the rule name in `.markdownlint.yml` (or `.markdownlint.json`) and set the options you need (see each rule's **Configuration** below).
@@ -68,7 +68,7 @@ ascii-only:
     - "✅"
     - "⚠️"
 
-# heading-title-case: optional override of lowercase words
+# heading-title-case: optional override of lowercase words and listed spellings
 heading-title-case:
   lowercaseWords:
     - "a"
@@ -77,6 +77,8 @@ heading-title-case:
     - "vs"
     - "and"
     - "or"
+  # ignoreWords:
+  #   - "macOS"
 ```
 
 The same structure works in `.markdownlint.json` (use JSON object keys and arrays instead of YAML).
@@ -111,7 +113,7 @@ Example for a repo that has copied rules into `.markdownlint-rules/`:
 }
 ```
 
-Do not list `utils.js` in `markdownlint.customRules`; it is a helper, not a rule.
+Do not list `utils.js` or `fence-lines.js` in `markdownlint.customRules`; they are helpers, not rules.
 
 ## Rules
 
@@ -208,6 +210,17 @@ When `convertToHeading` is false, the fix strips emphasis to plain text.
 When `convertToHeading` is true, the fix converts to an ATX heading with context-aware level, adds a blank line after the heading when the next line is non-blank, and when the optional dependency files are present respects numbering (adds the correct number prefix when the section uses numbered headings) and applies AP title case to the heading text (same rules as heading-title-case).
 
 **Behavior:** Reports lines that look like headings but are not: bold/italic with colon (e.g. `**Text:**`, `**Text**:`, `1. **Text**`, italic variants), whole-line emphasis, and short (up to 5 words) title-case lines ending in a colon when followed by longer prose (e.g. `View Activity History:` with a paragraph below).
+Lines inside fenced code (backtick or tilde, including a longer fence around a shorter one) are not checked, and `--fix` leaves that text unchanged.
+A later marker closes the fence only when it uses the same character, is at least as long as the opener, and has no info string, so a second marker that still carries an info string does not end the block.
+A fence whose markers sit in a blockquote (`>` followed by the marker through the matching closer) is skipped the same way.
+The closer has to sit in the same blockquote the fence opened in.
+A fence inside a blockquote ends when that blockquote ends, including on a blank line.
+A line that starts with `>` inside a top-level fence is fence text, so it does not close that fence.
+A backtick fence does not open when a backtick appears later on that line, which leaves an inline span of three or more backticks inline.
+A tilde fence may have a backtick in its info string.
+Nested blockquote markers may have spaces between them, such as `>  >`.
+A short title-case colon is not reported when the only following text is inside a fence.
+A `#` line inside a fence is not a heading and does not count as prose after a colon line.
 Whole-line emphasis ending with a `punctuationMarks` character is not reported; default omits colon so colon lines are always caught (greedier than MD036).
 fixInfo replaces with stripped text or ATX heading.
 Disable MD036 to avoid duplicates and use this rule's fixInfo for `--fix`.
@@ -477,6 +490,7 @@ Relative patterns (no leading `/` or `*`) match both path-prefix (e.g. `dev_docs
   The detail names the character, its code point (e.g. U+2192), and the suggested replacement when present in `unicodeReplacements`.
 - Inline code (backticks) is stripped before scanning.
   Fenced code blocks are skipped by default; set `allowUnicodeInCodeBlocks: false` to check them, and optionally `disallowUnicodeInCodeBlockTypes` to restrict which block types (e.g. `text`, `bash`) are checked.
+  That check uses the same fence parser as the other rules, so a later marker that still has an info string does not end the block.
 
 ### `fenced-code-under-heading`
 
@@ -566,9 +580,11 @@ Path filters apply before any check.
 Words inside backticks are not checked.
 Link text in `[text](path)` is checked as its own phrase (must be title case or a filename in backticks); the destination `(path)` is not checked.
 A configurable set of minor words (e.g. "vs", "and", "the", "is") stay lowercase except when they are the first word, last word, or the first word after a colon or after `(` / `[`.
+Words listed in `ignoreWords` are accepted with that exact spelling anywhere in the heading.
 
 **Fixable:** Yes.
 Auto-fix corrects each violating word to AP title case (lowercase or capitalize per AP rules), including words inside link text.
+A different capitalization of an `ignoreWords` entry is fixed to the listed spelling.
 
 **Configuration:** In `.markdownlint.yml` (or `.markdownlint.json`) under `heading-title-case`:
 
@@ -577,12 +593,23 @@ heading-title-case:
   lowercaseWords: # optional; extends default list (add words)
     - "through"
   # lowercaseWordsReplaceDefault: true   # optional; true = use only lowercaseWords list, no default
+  # ignoreWords: # optional; exact spellings kept as written (default empty)
+  #   - "macOS"
 ```
 
 - **`lowercaseWords`** (array of strings, optional): Words that must be lowercase in the middle of a heading.
   By default these **extend** the built-in list (articles, conjunctions, short prepositions, etc.).
   Set **`lowercaseWordsReplaceDefault: true`** to **override** and use only your list.
 - **`lowercaseWordsReplaceDefault`** (boolean, default false): When true, only `lowercaseWords` is used (no built-in default list).
+- **`ignoreWords`** (array of strings, default empty): Exact, case-sensitive spellings accepted as written anywhere in a heading, including the first and last word.
+  Every other word is still checked.
+  A word that matches a listed spelling apart from case is reported and fixed to that spelling.
+  When two entries differ only by case, the first one is used.
+  Leading and trailing punctuation stays attached.
+  A listed spelling may be a whole hyphenated word, such as `Wi-Fi`, or one piece of a hyphenated compound, such as `macOS` in `pre-macOS`.
+  A listed spelling that looks like a file name or an identifier is accepted as that spelling, including a case mismatch fixed to the listed form.
+  A listed spelling may include punctuation, such as `g++` or `.NET`, and that punctuation is part of the match.
+  A word that is not listed still ignores its own leading and trailing punctuation.
 
 #### Built-In Default Lowercase Word List
 
@@ -602,12 +629,17 @@ Content inside inline code (backticks) is ignored.
 The destination `(path)` is not checked.
 
 - **File names and identifiers:** Words that look like file names (e.g. `README.md`, `Makefile`) or identifiers containing underscores (e.g. `sba_result`, `my_var`) are reported with a suggestion to enclose them in backticks instead of applying title case.
+  A spelling listed in `ignoreWords` is kept as written, and a case mismatch is fixed to that spelling.
+  That match also covers a listed spelling inside a hyphenated compound, such as `Pre-Node.js`, and inside surrounding punctuation, such as `(.gitignore)`.
 - **First and last words** of the heading must be capitalized (including the first and last segment of hyphenated compounds).
 - **First word after a colon** (e.g. `Summary: The Results`) and the **first word inside parentheses or brackets** (e.g. `(in Practice)`, `[optional]`) are treated as phrase starts and must be capitalized even if they are in the lowercase list.
 - **Phase labels:** A single letter immediately after the word "Phase" (e.g. `Phase A:`, `Phase B`) is treated as a label and kept capitalized, so the article "a" in the default list does not force lowercase in that context.
 - **Hyphenated compounds** (e.g. `One-Stop`, `Follow-Up`) are split on hyphens; each segment is checked as above (first/last of title or minor word in the middle).
 - **Minor words** (in the default or configured list) must be lowercase when in the middle of the heading; all other words must be capitalized.
-- Leading and trailing punctuation is ignored when evaluating a word (e.g. `(Word)` is evaluated as `Word`).
+- **Listed spellings** in `ignoreWords` are kept exactly, including as the first or last word.
+  Any other capitalization of a listed word is fixed to the listed spelling.
+  The listed spelling may include punctuation, and that punctuation is part of the match.
+- Leading and trailing punctuation is ignored when evaluating a word that is not listed (e.g. `(Word)` is evaluated as `Word`).
 
 ### `no-duplicate-headings-normalized`
 
@@ -672,6 +704,8 @@ The rule runs two checks:
 2. **Cross-line** (opt-in via `checkCrossLine`): a single sentence must not be hard-wrapped across two or more non-blank lines inside the same prose block.
 
 Lines with multiple sentences are reported; the rule skips fenced code, front matter, link-reference definitions, table rows, ATX headings, thematic breaks, and blank lines.
+The fence skip is `iterateNonFencedLines`, so a fence in a blockquote is interior too, and `checkCrossLine` does not join that interior on `--fix`.
+That parser keeps the blockquote depth of the opener, so a quoted marker inside a top-level fence stays inside it, and a blockquote fence ends when its blockquote ends.
 Sentence boundaries are detected conservatively: periods/question marks/exclamation followed by space, while avoiding decimals (e.g. `3.14`), common abbreviations (e.g. `e.g.`, `i.e.`), and content inside inline code or link text.
 
 **Fixable:** Yes.
@@ -726,7 +760,7 @@ one-sentence-per-line:
 
 #### Behavior (`one-sentence-per-line`)
 
-- **Prose lines:** The rule iterates only over "prose" lines: outside fenced code, outside front matter (YAML between `---` at start of file), and skips link-reference definitions, table rows (two consecutive lines with `|`), ATX headings, thematic breaks, and blank lines.
+- **Prose lines:** The rule iterates only over "prose" lines: outside fenced code (including a fence written in a blockquote, closed only at that same depth), outside front matter (YAML between `---` at start of file), and skips link-reference definitions, table rows (two consecutive lines with `|`), ATX headings, thematic breaks, and blank lines.
 - **List/paragraph context:** For each prose line, leading indent and list markers (numbered `1.`, bullet `-`/`*`/`+`) are detected; continuation lines use the same indent as the list body, or for indented paragraphs the line's leading indent unless `continuationIndent` is set.
 - **Sentence detection:** Content is scanned after stripping inline code; bracket and parenthesis depth (e.g. links) are ignored for sentence-end detection.
   A period/question/exclamation is only a sentence end when followed by at least one space (or EOL); e.g. filenames like `file.name` or `config.json` do not trigger a split.
@@ -755,6 +789,7 @@ This one-off wrap is tolerated.
 ## Shared Helper
 
 `utils.js` is not a rule; it provides utilities used by all custom rules in this repo.
+It loads the shared fence scan from `fence-lines.js`.
 Do not list it in `customRules` in `.markdownlint-cli2.jsonc`.
 When reusing any rule, copy `utils.js` into your `.markdownlint-rules` (see [Reusing These Rules](#reusing-these-rules)).
 
@@ -768,6 +803,15 @@ This uses `pathMatchesAny` from `utils.js`.
   Also accepts markdownlint's cleared form (comment body replaced with dots).
 
 - **Heading and content:** `extractHeadings`, `iterateNonFencedLines`, `iterateProseLines`, `stripInlineCode`, `parseHeadingNumberPrefix`, `normalizeHeadingTitleForDup`, `normalizedTitleForDuplicate`, `RE_ATX_HEADING`, `RE_NUMBERING_PREFIX`.
+  `iterateNonFencedLines` skips backtick and tilde fences, including a longer fence around a shorter one and a fence written in a blockquote.
+  A closer must repeat the opener's character at the same or greater length, must not carry an info string, and must sit in the same blockquote as the opener.
+  A backtick info string cannot contain a backtick.
+  `iterateNonFencedLines` and `iterateLinesWithFenceInfo` share that one parser, which lives in `fence-lines.js` (copy it with `utils.js`).
+- **Title-case words:** `stripWordPunctuation`, `replaceCore`, `getIgnoreWords`, `forEachWordSpan`, `appendIgnoreMismatch`.
 - **Path/glob matching:** `globToRegExp`, `matchGlob`, `pathMatchesAny` - used for `excludePathPatterns` and other path options (e.g. ascii-only `anyUnicodePathPatterns` (formerly `"allowedPathPatternsUnicode"`) / `unicodeAllowlistPathPatterns` (formerly `"allowedPathPatternsEmoji"`)).
   Supports `**` and `*`; paths normalized to forward slashes; relative patterns match path prefix or mid-path.
-- **Fence parsing:** `parseFenceInfo`, `iterateLinesWithFenceInfo` - used to detect fenced code block type (e.g. ascii-only skips content; fenced-code-under-heading finds blocks by language).
+- **Fence parsing:** `iterateNonFencedLines` and `iterateLinesWithFenceInfo` share one parser (blockquote depth, info strings, and closers).
+  `parseFenceInfo` reads the info word.
+  `iterateLinesWithFenceInfo` reports whether a content line is inside a fence and that fence's info word.
+  ascii-only uses it when `allowUnicodeInCodeBlocks` is false.
+  `fenced-code-under-heading` still scans fences itself and uses `parseFenceInfo` for the language.
