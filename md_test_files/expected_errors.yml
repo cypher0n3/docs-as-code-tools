@@ -341,6 +341,12 @@ negative_one_sentence_per_line.md:
     - line: 24
       rule: one-sentence-per-line
       message_contains: one sentence per line
+    - line: 26
+      rule: one-sentence-per-line
+      message_contains: one sentence per line
+    - line: 28
+      rule: one-sentence-per-line
+      message_contains: one sentence per line
 
 negative_one_sentence_per_line_cross_line.md:
   errors:

@@ -1211,3 +1211,74 @@ describe("one-sentence-per-line", () => {
     });
   });
 });
+
+describe("one-sentence-per-line business suffixes and added abbreviations", () => {
+  const crossLine = { "one-sentence-per-line": { checkCrossLine: true } };
+
+  it("does not split on Inc. followed by a lowercase word", () => {
+    assert.strictEqual(runRule(rule, ["Acme Inc. ships tools."]).length, 0);
+  });
+
+  it("does not split on Corp Inc. followed by a lowercase word", () => {
+    assert.strictEqual(runRule(rule, ["Acme Corp Inc. ships tools."]).length, 0);
+  });
+
+  it("does not split on a suffix followed by a digit", () => {
+    assert.strictEqual(runRule(rule, ["Acme Ltd. 2024 results are in."]).length, 0);
+  });
+
+  it("does not split on a suffix followed by closing punctuation", () => {
+    assert.strictEqual(runRule(rule, ["We use (Acme Inc.) for tools."]).length, 0);
+  });
+
+  it("splits after Inc. when a capitalized word starts a new sentence", () => {
+    const errors = runRule(rule, ["We buy from Acme Inc. Then we resell."]);
+    assert.strictEqual(errors.length, 1);
+    assert.strictEqual(errors[0].fixInfo.insertText, "\nThen we resell.");
+  });
+
+  it("splits after dotted suffixes such as L.L.C. and S.A. before a capital", () => {
+    assert.strictEqual(runRule(rule, ["We buy from Acme L.L.C. Then we resell."]).length, 1);
+    assert.strictEqual(runRule(rule, ["We buy from Acme S.A. Then we resell."]).length, 1);
+    assert.strictEqual(runRule(rule, ["Acme N.V. ships tools."]).length, 0);
+  });
+
+  it("keeps title abbreviations before a capitalized name", () => {
+    assert.strictEqual(runRule(rule, ["Ask Dr. Smith about it."]).length, 0);
+    assert.strictEqual(runRule(rule, ["Use a tool, e.g. Make for builds."]).length, 0);
+  });
+
+  it("handles U.S. Inc. chains", () => {
+    assert.strictEqual(runRule(rule, ["Acme U.S. Inc. ships tools."]).length, 0);
+    assert.strictEqual(runRule(rule, ["We buy from Acme U.S. Inc. Then we resell."]).length, 1);
+  });
+
+  it("still splits after a month name followed by a new sentence", () => {
+    assert.strictEqual(runRule(rule, ["We shipped in Dec. Then we rested."]).length, 1);
+  });
+
+  it("treats a suffix at end of line as a sentence end for cross-line checks", () => {
+    const lines = ["We buy from Acme Inc.", "Then we resell."];
+    assert.strictEqual(runRule(rule, lines, crossLine).length, 0);
+    assert.strictEqual(rule.getLineEndingState("We buy from Acme Inc."), "ended");
+    assert.strictEqual(rule.getLineEndingState("Ask Dr."), "open");
+  });
+
+  it("adds custom abbreviations from config to the defaults", () => {
+    const config = { "one-sentence-per-line": { abbreviations: ["Approx", "Wkly."] } };
+    assert.strictEqual(runRule(rule, ["Released Wkly. Updates follow."], config).length, 0);
+    assert.strictEqual(runRule(rule, ["Ask Dr. Smith and Acme Inc. today."], config).length, 0);
+    assert.strictEqual(runRule(rule, ["Released Wkly. Updates follow."]).length, 1);
+  });
+
+  it("adds custom abbreviations on top of strictAbbreviations", () => {
+    const config = { "one-sentence-per-line": { strictAbbreviations: [], abbreviations: ["Wkly"] } };
+    assert.strictEqual(runRule(rule, ["Released Wkly. Updates follow."], config).length, 0);
+    assert.strictEqual(runRule(rule, ["Ask Dr. Smith today."], config).length, 1);
+  });
+
+  it("ignores a non-array abbreviations option", () => {
+    const config = { "one-sentence-per-line": { abbreviations: "Wkly" } };
+    assert.strictEqual(runRule(rule, ["Released Wkly. Updates follow."], config).length, 1);
+  });
+});

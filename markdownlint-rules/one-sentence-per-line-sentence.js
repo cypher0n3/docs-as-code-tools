@@ -6,7 +6,23 @@ const { stripInlineCode } = require("./utils.js");
 const DEFAULT_ABBREVIATIONS = new Set([
   "e.g", "i.e", "etc", "vs", "Dr", "Mr", "Mrs", "Ms", "Prof", "Sr", "Jr",
   "U.S", "U.K", "a.m", "p.m", "No", "al", "fig",
+  "Inc", "Ltd", "Co", "Corp", "LLC", "L.L.C", "Bros", "Pty", "PLC",
+  "S.A", "N.V", "B.V",
 ]);
+
+/**
+ * Suffix-type abbreviations: they may end a sentence, so a capitalized next
+ * word or the end of a line counts as a sentence end after them.
+ */
+const SUFFIX_ABBREVIATIONS = new Set([
+  "Inc", "Ltd", "Co", "Corp", "LLC", "L.L.C", "Bros", "Pty", "PLC",
+  "S.A", "N.V", "B.V",
+]);
+
+/** True when word is a suffix-type abbreviation (e.g. Inc, Ltd). */
+function isSuffixAbbreviation(word) {
+  return SUFFIX_ABBREVIATIONS.has(word);
+}
 
 function updateBracketDepth(ch, inBracket, inParen) {
   if (ch === "[" && inParen === 0) return { inBracket: inBracket + 1, inParen };
@@ -147,11 +163,14 @@ function isAbbreviation(scanned, i, j, abbreviations) {
   const word = getWordBefore(scanned, i);
   if (word.length === 0) return false;
   const nextToken = getNextToken(scanned, j);
-  const wordWithNext = word + "." + nextToken;
-  const wordLower = word.toLowerCase();
-  const wordWithNextLower = wordWithNext.toLowerCase();
-  return abbreviations.has(word) || abbreviations.has(wordLower)
-    || abbreviations.has(wordWithNext) || abbreviations.has(wordWithNextLower);
+  if (isSuffixAbbreviation(word) && /^[A-Z]/.test(nextToken)) return false;
+  return hasAbbreviation(abbreviations, word)
+    || hasAbbreviation(abbreviations, word + "." + nextToken);
+}
+
+/** True when token or its lowercase form is in the abbreviation set. */
+function hasAbbreviation(abbreviations, token) {
+  return abbreviations.has(token) || abbreviations.has(token.toLowerCase());
 }
 
 /** Skip optional emphasis (* _), then optional quotes after position i; return position of first space, or null. Period only counts as sentence end when followed by space (not e.g. CYNAI.PROJCT or file.name). */
@@ -347,6 +366,7 @@ function getAllSentenceBoundaries(content, opts) {
 
 module.exports = {
   DEFAULT_ABBREVIATIONS,
+  isSuffixAbbreviation,
   getFirstSentenceBoundary,
   getAllSentenceBoundaries,
   getWordBefore,

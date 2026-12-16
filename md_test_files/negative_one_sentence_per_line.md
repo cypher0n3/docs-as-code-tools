@@ -22,3 +22,7 @@ This should not catch; e.g.: here is some text.
 This is the first sentence. **Bolded text** rest of the sentence.
 
 First... Then the next sentence.
+
+We buy from Acme Inc. Then we resell the tools.
+
+We buy from Acme U.S. Inc. Then we resell the tools.
