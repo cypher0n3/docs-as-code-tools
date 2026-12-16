@@ -1253,14 +1253,8 @@ describe("one-sentence-per-line business suffixes and added abbreviations", () =
     assert.strictEqual(runRule(rule, ["We buy from Acme U.S. Inc. Then we resell."]).length, 1);
   });
 
-  it("does not split on new default abbreviations", () => {
-    const lines = [
-      "Meet at Main St. at noon.",
-      "We climbed Mt. Hood in Jan. and Feb. of this year.",
-      "It takes approx. two hours.",
-      "The dept. head and Smith Bros. agreed.",
-    ];
-    assert.strictEqual(runRule(rule, lines).length, 0);
+  it("still splits after a month name followed by a new sentence", () => {
+    assert.strictEqual(runRule(rule, ["We shipped in Dec. Then we rested."]).length, 1);
   });
 
   it("treats a suffix at end of line as a sentence end for cross-line checks", () => {

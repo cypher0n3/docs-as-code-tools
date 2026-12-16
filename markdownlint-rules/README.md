@@ -740,7 +740,7 @@ one-sentence-per-line:
   When omitted, continuation matches the paragraph's leading indent; when the base line has no leading indent, continuation lines have no indent (0).
   List items always use list-body indent.
 - **`strictAbbreviations`** (array of strings, optional): Abbreviations that do not end a sentence (no trailing period in value, e.g. `e.g`).
-  When set, replaces the built-in set; when omitted, the rule uses a default set (e.g., i.e., etc., Dr., Mr., U.S., St., Jan., approx., Inc., Ltd., Corp., LLC, S.A., ...).
+  When set, replaces the built-in set; when omitted, the rule uses a default set (e.g., i.e., etc., Dr., Mr., U.S., Inc., Ltd., Corp., LLC, S.A., ...).
 - **`abbreviations`** (array of strings, optional): Abbreviations added to the base set (the defaults, or `strictAbbreviations` when set).
   A trailing period in a value is ignored.
 - **`checkCrossLine`** (boolean, default `false`): When `true`, also flag single sentences that are hard-wrapped across multiple non-blank lines inside the same prose block.

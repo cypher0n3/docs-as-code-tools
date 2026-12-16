@@ -170,7 +170,6 @@ function getFullLineEmphasisWrapper(content) {
   return null;
 }
 
-/** True when the trailing period at index i is part of an ellipsis run. */
 /** Normalize a configured abbreviation list (drop trailing period). */
 function normalizeAbbreviations(list) {
   return list.map((s) => String(s).replace(/\.$/, ""));
@@ -185,6 +184,7 @@ function buildAbbreviations(strictAbbreviations, added) {
   return new Set([...base, ...normalizeAbbreviations(added)]);
 }
 
+/** True when the trailing period at index i is part of an ellipsis run. */
 function trailingPeriodIsEllipsis(scanned, i) {
   return i > 0 && scanned[i - 1] === ".";
 }

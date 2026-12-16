@@ -35,5 +35,4 @@ Acme Ltd. 2024 results are in.
 We use (Acme Inc.) for tools.
 We buy from Acme Inc.
 Then we resell the tools.
-Meet at Main St. at noon in Jan. or Feb. of next year.
 Ask Dr. Smith about it.

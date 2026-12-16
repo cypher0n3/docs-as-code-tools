@@ -6,8 +6,6 @@ const { stripInlineCode } = require("./utils.js");
 const DEFAULT_ABBREVIATIONS = new Set([
   "e.g", "i.e", "etc", "vs", "Dr", "Mr", "Mrs", "Ms", "Prof", "Sr", "Jr",
   "U.S", "U.K", "a.m", "p.m", "No", "al", "fig",
-  "St", "Mt", "Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept",
-  "Oct", "Nov", "Dec", "approx", "dept", "est",
   "Inc", "Ltd", "Co", "Corp", "LLC", "L.L.C", "Bros", "Pty", "PLC",
   "S.A", "N.V", "B.V",
 ]);
