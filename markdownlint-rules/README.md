@@ -725,6 +725,7 @@ Sentence boundaries are detected conservatively: periods/question marks/exclamat
 one-sentence-per-line:
   continuationIndent: 4
   # strictAbbreviations: ["e.g", "i.e", "etc"]
+  # abbreviations: ["Wkly"]          # added to the defaults
   # checkCrossLine: false          # opt-in hard-wrap detection
   # maxBlockLinesForFix: 8         # fix-safety cap for cross-line join
   # maxFileLinesForCrossLine: 1500 # skip cross-line scan on very long files
@@ -739,7 +740,9 @@ one-sentence-per-line:
   When omitted, continuation matches the paragraph's leading indent; when the base line has no leading indent, continuation lines have no indent (0).
   List items always use list-body indent.
 - **`strictAbbreviations`** (array of strings, optional): Abbreviations that do not end a sentence (no trailing period in value, e.g. `e.g`).
-  When set, replaces the built-in set; when omitted, the rule uses a default set (e.g., i.e., etc., Dr., Mr., U.S., ...).
+  When set, replaces the built-in set; when omitted, the rule uses a default set (e.g., i.e., etc., Dr., Mr., U.S., St., Jan., approx., Inc., Ltd., Corp., LLC, S.A., ...).
+- **`abbreviations`** (array of strings, optional): Abbreviations added to the base set (the defaults, or `strictAbbreviations` when set).
+  A trailing period in a value is ignored.
 - **`checkCrossLine`** (boolean, default `false`): When `true`, also flag single sentences that are hard-wrapped across multiple non-blank lines inside the same prose block.
   A trailing colon (`:`) still closes a line; a trailing two-space or `<br>` does **not** opt out.
 - **`maxBlockLinesForFix`** (number, default `8`): Maximum number of physical lines a single cross-line fix may collapse (open line + continuation chain).
@@ -765,6 +768,8 @@ one-sentence-per-line:
 - **Sentence detection:** Content is scanned after stripping inline code; bracket and parenthesis depth (e.g. links) are ignored for sentence-end detection.
   A period/question/exclamation is only a sentence end when followed by at least one space (or EOL); e.g. filenames like `file.name` or `config.json` do not trigger a split.
   After optional closing quotes and inline code spans, a period followed by space then a word is a candidate; it is skipped when the preceding token is a decimal digit or a known abbreviation (including "e.g." when the next token is "g" etc.).
+  Business suffixes (Inc, Ltd, Co, Corp, LLC, L.L.C, Bros, Pty, PLC, S.A, N.V, B.V) can also end a sentence: after one, a capitalized next word starts a new sentence, while a lowercase word, digit, or closing punctuation continues it.
+  A suffix at the end of a line counts as a sentence end for the cross-line check; other abbreviations (e.g. `Dr.`) leave the line open.
 - **Cross-line scan (opt-in):** For each contiguous prose block, the rule classifies each line's end as `ended` (sentence-final punctuation, trailing `:` close, or only inline code/brackets with no prose) or `open` (mid-sentence).
   When an `open` line is followed by a non-list-item line, it is reported as a wrap and (for blocks within the fix cap) receives a join `fixInfo`.
 

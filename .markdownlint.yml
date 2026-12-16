@@ -233,6 +233,7 @@ allow-custom-anchors:
 # Options (all optional):
 #   continuationIndent: number (optional); fixed spaces for indented paragraph continuations (default: match line indent)
 #   strictAbbreviations: list of strings; abbreviations that do not end a sentence (extends/replaces default)
+#   abbreviations: list of strings; abbreviations added to the base set (defaults or strictAbbreviations)
 #   checkCrossLine: bool (default false); when true, also flag sentences hard-wrapped across multiple lines in the same prose block (trailing ":" still closes a line; trailing two-space and <br> are NOT opt-outs)
 #   maxBlockLinesForFix: number (default 8); max physical lines a single cross-line fix may collapse (open line + continuation chain); wraps exceeding this are reported without fixInfo (fix safety guard; scoped per wrap, not per block)
 #   maxFileLinesForCrossLine: number (default 1500); skip cross-line check on files longer than this; per-line check unaffected; set to 0 or negative to disable the guard
