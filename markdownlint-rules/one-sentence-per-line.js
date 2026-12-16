@@ -13,6 +13,7 @@ const {
 
 const {
   DEFAULT_ABBREVIATIONS,
+  isSuffixAbbreviation,
   getFirstSentenceBoundary,
   getAllSentenceBoundaries,
   getWordBefore,
@@ -170,6 +171,20 @@ function getFullLineEmphasisWrapper(content) {
 }
 
 /** True when the trailing period at index i is part of an ellipsis run. */
+/** Normalize a configured abbreviation list (drop trailing period). */
+function normalizeAbbreviations(list) {
+  return list.map((s) => String(s).replace(/\.$/, ""));
+}
+
+/** Base set (strictAbbreviations or defaults) plus any configured additions. */
+function buildAbbreviations(strictAbbreviations, added) {
+  const base = Array.isArray(strictAbbreviations)
+    ? normalizeAbbreviations(strictAbbreviations)
+    : [...DEFAULT_ABBREVIATIONS];
+  if (!Array.isArray(added)) return new Set(base);
+  return new Set([...base, ...normalizeAbbreviations(added)]);
+}
+
 function trailingPeriodIsEllipsis(scanned, i) {
   return i > 0 && scanned[i - 1] === ".";
 }
@@ -177,7 +192,7 @@ function trailingPeriodIsEllipsis(scanned, i) {
 /** True when the trailing period at index i terminates an abbreviation token. */
 function trailingPeriodIsAbbreviation(scanned, i, abbreviations) {
   const word = getWordBefore(scanned, i);
-  if (word.length === 0) return false;
+  if (word.length === 0 || isSuffixAbbreviation(word)) return false;
   return abbreviations.has(word) || abbreviations.has(word.toLowerCase());
 }
 
@@ -288,9 +303,7 @@ function getRuleConfig(params) {
     excludePathPatterns: ruleConfig.excludePathPatterns,
     continuationIndent: numOrDefault(ruleConfig.continuationIndent, 4),
     hasExplicitContinuation,
-    abbreviations: Array.isArray(strictAbbreviations)
-      ? new Set(strictAbbreviations.map((s) => String(s).replace(/\.$/, "")))
-      : DEFAULT_ABBREVIATIONS,
+    abbreviations: buildAbbreviations(strictAbbreviations, ruleConfig.abbreviations),
     checkCrossLine: ruleConfig.checkCrossLine === true,
     maxFileLinesForCrossLine: numOrDefault(ruleConfig.maxFileLinesForCrossLine, 1500),
     maxBlockLinesForFix: numOrDefault(ruleConfig.maxBlockLinesForFix, 8),

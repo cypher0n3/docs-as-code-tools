@@ -26,3 +26,14 @@ The following items are listed:
 This sentence is intentionally
 wrapped across lines.
 <!-- one-sentence-per-line check_cross_line enable -->
+
+## Business Suffixes and Abbreviations
+
+Acme Inc. ships tools.
+Acme Corp Inc. ships tools to Acme U.S. Inc. customers.
+Acme Ltd. 2024 results are in.
+We use (Acme Inc.) for tools.
+We buy from Acme Inc.
+Then we resell the tools.
+Meet at Main St. at noon in Jan. or Feb. of next year.
+Ask Dr. Smith about it.
